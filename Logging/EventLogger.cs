@@ -17,11 +17,18 @@ public enum TipoEvento
 public sealed class EventLogger
 {
     // Lock usado EXCLUSIVAMENTE para evitar mistura de cores/caracteres no Console.
-    // Nenhum recurso ou lógica do cenário (Balcão, Estoque, Caixa) usa controle de concorrência.
     private readonly object _consoleLock = new();
+    private readonly bool _silencioso;
+
+    public EventLogger(bool silencioso = false)
+    {
+        _silencioso = silencioso;
+    }
 
     public void Registrar(string autor, string mensagem, TipoEvento tipo = TipoEvento.Sistema)
     {
+        if (_silencioso) return;
+
         var horario = DateTime.Now.ToString("HH:mm:ss.fff");
         var threadId = Environment.CurrentManagedThreadId;
         var linha = $"[{horario}] [T{threadId:D2}] [{autor,-13}] {mensagem}";
@@ -40,6 +47,8 @@ public sealed class EventLogger
 
     public void Linha(string texto, ConsoleColor? cor = null)
     {
+        if (_silencioso) return;
+
         lock (_consoleLock)
         {
             var corOriginal = Console.ForegroundColor;

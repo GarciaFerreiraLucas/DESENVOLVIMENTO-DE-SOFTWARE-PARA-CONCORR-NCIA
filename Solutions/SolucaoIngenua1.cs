@@ -22,9 +22,16 @@ public sealed class SolucaoIngenua1 : ISolucaoSimulacao
     public string Titulo => "Solução Ingênua 1 — Sem Controle de Concorrência";
     public string ProblemaDemonstrado => "Race Condition (Duplicidade, Perda, Estoque Negativo e Lost Update)";
 
-    private readonly EventLogger _logger = new();
+    private readonly EventLogger _logger;
+    private readonly bool _silencioso;
 
-    public async Task ExecutarAsync()
+    public SolucaoIngenua1(bool silencioso = false)
+    {
+        _silencioso = silencioso;
+        _logger = new EventLogger(silencioso);
+    }
+
+    public async Task<RelatorioSimulacao> ExecutarAsync()
     {
         var processo = Process.GetCurrentProcess();
         var cpuInicio = processo.TotalProcessorTime;
@@ -68,8 +75,13 @@ public sealed class SolucaoIngenua1 : ISolucaoSimulacao
         cronometro.Stop();
         var cpuConsumido = processo.TotalProcessorTime - cpuInicio;
 
-        GerarRelatorio(resultadosGarcons, resultadosCozinheiros, estoque, caixa, cronometro.Elapsed, cpuConsumido)
-            .Exibir(_logger);
+        var relatorio = GerarRelatorio(resultadosGarcons, resultadosCozinheiros, estoque, caixa, cronometro.Elapsed, cpuConsumido);
+        if (!_silencioso)
+        {
+            relatorio.Exibir(_logger);
+        }
+
+        return relatorio;
     }
 
     private RelatorioSimulacao GerarRelatorio(

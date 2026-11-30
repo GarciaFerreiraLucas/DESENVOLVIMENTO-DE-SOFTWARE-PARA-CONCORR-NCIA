@@ -14,18 +14,34 @@ namespace RestauranteConcorrente.Solutions;
 /// </summary>
 public sealed class SolucaoIngenua3 : ISolucaoSimulacao
 {
-    private const int QuantidadeGarcons = 3;
-    private const int PedidosPorGarcom = 4;
-    private const int QuantidadeCozinheiros = 4;
-    private const int CapacidadeBalcao = 3;
+    private readonly int _quantidadeGarcons;
+    private readonly int _pedidosPorGarcom;
+    private readonly int _quantidadeCozinheiros;
+    private readonly int _capacidadeBalcao;
+    private readonly bool _silencioso;
 
     public int Numero => 3;
     public string Titulo => "Solução Ingênua 3 — Polling Contínuo no Balcão";
     public string ProblemaDemonstrado => "Espera Ocupada (Busy-Waiting queimando CPU em loop)";
 
-    private readonly EventLogger _logger = new();
+    private readonly EventLogger _logger;
 
-    public async Task ExecutarAsync()
+    public SolucaoIngenua3(
+        int quantidadeGarcons = 3,
+        int pedidosPorGarcom = 4,
+        int quantidadeCozinheiros = 4,
+        int capacidadeBalcao = 3,
+        bool silencioso = false)
+    {
+        _quantidadeGarcons = quantidadeGarcons;
+        _pedidosPorGarcom = pedidosPorGarcom;
+        _quantidadeCozinheiros = quantidadeCozinheiros;
+        _capacidadeBalcao = capacidadeBalcao;
+        _silencioso = silencioso;
+        _logger = new EventLogger(silencioso);
+    }
+
+    public async Task<RelatorioSimulacao> ExecutarAsync()
     {
         var processo = Process.GetCurrentProcess();
         var cpuInicio = processo.TotalProcessorTime;
@@ -33,11 +49,11 @@ public sealed class SolucaoIngenua3 : ISolucaoSimulacao
 
         _logger.Linha("================================================================================", ConsoleColor.Cyan);
         _logger.Linha("  RESTAURANTE CONCORRENTE — SOLUÇÃO INGÊNUA 3 (ESPERA OCUPADA / BUSY-WAITING)", ConsoleColor.Cyan);
-        _logger.Linha($"  Participantes: {QuantidadeGarcons} Garçons ({PedidosPorGarcom} pedidos cada) + {QuantidadeCozinheiros} Cozinheiros | Balcão: {CapacidadeBalcao}", ConsoleColor.Gray);
+        _logger.Linha($"  Participantes: {_quantidadeGarcons} Garçons ({_pedidosPorGarcom} pedidos cada) + {_quantidadeCozinheiros} Cozinheiros | Balcão: {_capacidadeBalcao}", ConsoleColor.Gray);
         _logger.Linha("  Locks corretos e ordenados [Tábua -> Faca], MAS polling em loop 'while' sem bloqueio!", ConsoleColor.DarkYellow);
         _logger.Linha("================================================================================", ConsoleColor.Cyan);
 
-        var balcao = new BalcaoPedidos(CapacidadeBalcao, _logger);
+        var balcao = new BalcaoPedidos(_capacidadeBalcao, _logger);
         var estoque = new Estoque(_logger, saldoUniforme: 30);
         var caixa = new Caixa(_logger);
         var utensilios = new UtensiliosCozinha(_logger);
@@ -45,13 +61,13 @@ public sealed class SolucaoIngenua3 : ISolucaoSimulacao
         bool garconsEncerraram = false;
 
         // Cada participante roda em sua própria Task dedicada
-        var tarefasGarcons = Enumerable.Range(1, QuantidadeGarcons)
+        var tarefasGarcons = Enumerable.Range(1, _quantidadeGarcons)
             .Select(id => Task.Factory.StartNew(
                 () => ExecutarGarcomBusyWait(id, balcao),
                 TaskCreationOptions.LongRunning))
             .ToArray();
 
-        var tarefasCozinheiros = Enumerable.Range(1, QuantidadeCozinheiros)
+        var tarefasCozinheiros = Enumerable.Range(1, _quantidadeCozinheiros)
             .Select(id => Task.Factory.StartNew(
                 () => ExecutarCozinheiroBusyWait(
                     id,
@@ -72,8 +88,13 @@ public sealed class SolucaoIngenua3 : ISolucaoSimulacao
         cronometro.Stop();
         var cpuConsumido = processo.TotalProcessorTime - cpuInicio;
 
-        GerarRelatorio(resultadosGarcons, resultadosCozinheiros, estoque, caixa, cronometro.Elapsed, cpuConsumido)
-            .Exibir(_logger);
+        var relatorio = GerarRelatorio(resultadosGarcons, resultadosCozinheiros, estoque, caixa, cronometro.Elapsed, cpuConsumido);
+        if (!_silencioso)
+        {
+            relatorio.Exibir(_logger);
+        }
+
+        return relatorio;
     }
 
     private ResultadoGarcom ExecutarGarcomBusyWait(int id, BalcaoPedidos balcao)
@@ -82,7 +103,7 @@ public sealed class SolucaoIngenua3 : ISolucaoSimulacao
         var resultado = new ResultadoGarcom { Autor = nome };
         _logger.Registrar(nome, "Iniciou expediente no salão.", TipoEvento.Garcom);
 
-        for (int i = 1; i <= PedidosPorGarcom; i++)
+        for (int i = 1; i <= _pedidosPorGarcom; i++)
         {
             // Intervalo aleatório entre pedidos das mesas
             Thread.Sleep(Random.Shared.Next(120, 260));
@@ -211,7 +232,7 @@ public sealed class SolucaoIngenua3 : ISolucaoSimulacao
             ProblemaAlvo = ProblemaDemonstrado,
             DuracaoRelogio = duracao,
             TempoCpuConsumido = cpuConsumido,
-            CapacidadeBalcao = CapacidadeBalcao,
+            CapacidadeBalcao = _capacidadeBalcao,
             PedidosCriados = todosCriados.Count,
             PratosFinalizadosTotal = todosPreparos.Count,
             PedidosUnicosFinalizados = todosPreparos.Select(p => p.Codigo).Distinct().Count(),
@@ -221,6 +242,7 @@ public sealed class SolucaoIngenua3 : ISolucaoSimulacao
             FaturamentoEsperado = resultadosCozinheiros.Sum(c => c.FaturamentoEsperadoLocal),
             FaturamentoRegistradoCaixa = caixa.FaturamentoTotal,
             EstoqueFinal = estoque.ObterSaldosFinais(),
+            VendasPorPrato = caixa.ObterVendasPorPrato(),
             IteracoesEsperaOcupada = totalSpins
         };
     }

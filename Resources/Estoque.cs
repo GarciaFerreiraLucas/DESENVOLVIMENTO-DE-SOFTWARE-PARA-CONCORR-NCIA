@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using RestauranteConcorrente.Logging;
 using RestauranteConcorrente.Models;
 
@@ -5,11 +6,13 @@ namespace RestauranteConcorrente.Resources;
 
 /// <summary>
 /// Recurso compartilhado: Estoque de ingredientes da cozinha.
-/// SOLUÇÃO INGÊNUA 1: intencionalmente SEM nenhum controle de concorrência.
+/// - Ingênua 1: check-then-act sem atomicidade (gera estoque negativo).
+/// - Soluções protegidas / Ideal: ConcurrentDictionary + operação atômica com lock
+///   (coleção thread-safe + lógica composta atômica para reservar todos os ingredientes juntos).
 /// </summary>
 public sealed class Estoque
 {
-    private readonly Dictionary<string, int> _quantidades;
+    private readonly ConcurrentDictionary<string, int> _quantidades;
     private readonly object _lockEstoque = new();
     private readonly EventLogger _logger;
 
@@ -19,7 +22,7 @@ public sealed class Estoque
 
         // Todas as chaves são pré-cadastradas aqui; a disputa ocorre na leitura/escrita dos saldos.
         _quantidades = saldoUniforme.HasValue
-            ? new Dictionary<string, int>
+            ? new ConcurrentDictionary<string, int>(new Dictionary<string, int>
             {
                 ["Queijo"] = saldoUniforme.Value,
                 ["Tomate"] = saldoUniforme.Value,
@@ -27,8 +30,8 @@ public sealed class Estoque
                 ["Massa"] = saldoUniforme.Value,
                 ["Pao"] = saldoUniforme.Value,
                 ["Alface"] = saldoUniforme.Value
-            }
-            : new Dictionary<string, int>
+            })
+            : new ConcurrentDictionary<string, int>(new Dictionary<string, int>
             {
                 ["Queijo"] = 10,
                 ["Tomate"] = 8,
@@ -36,7 +39,7 @@ public sealed class Estoque
                 ["Massa"] = 6,
                 ["Pao"] = 6,
                 ["Alface"] = 6
-            };
+            });
     }
 
     public async Task<(bool Sucesso, int NegativosGerados)> ConsumirSemControleAsync(

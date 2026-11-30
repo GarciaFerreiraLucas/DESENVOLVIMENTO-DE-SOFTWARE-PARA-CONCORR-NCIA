@@ -23,9 +23,16 @@ public sealed class SolucaoIngenua2 : ISolucaoSimulacao
     public string Titulo => "Solução Ingênua 2 — Locks em Ordem Invertida nos Utensílios";
     public string ProblemaDemonstrado => "Deadlock (Espera Circular nos Utensílios Tábua/Faca)";
 
-    private readonly EventLogger _logger = new();
+    private readonly EventLogger _logger;
+    private readonly bool _silencioso;
 
-    public async Task ExecutarAsync()
+    public SolucaoIngenua2(bool silencioso = false)
+    {
+        _silencioso = silencioso;
+        _logger = new EventLogger(silencioso);
+    }
+
+    public async Task<RelatorioSimulacao> ExecutarAsync()
     {
         var processo = Process.GetCurrentProcess();
         var cpuInicio = processo.TotalProcessorTime;
@@ -81,8 +88,13 @@ public sealed class SolucaoIngenua2 : ISolucaoSimulacao
                 $"Simulação encerrada após detectar deadlock circular (timeout de segurança de {TimeoutDeadlockMs} ms) para evitar travamento infinito.");
         }
 
-        GerarRelatorio(resultadosGarcons, resultadosCozinheiros, balcao, estoque, caixa, cronometro.Elapsed, cpuConsumido)
-            .Exibir(_logger);
+        var relatorio = GerarRelatorio(resultadosGarcons, resultadosCozinheiros, balcao, estoque, caixa, cronometro.Elapsed, cpuConsumido);
+        if (!_silencioso)
+        {
+            relatorio.Exibir(_logger);
+        }
+
+        return relatorio;
     }
 
     private ResultadoGarcom ExecutarGarcom(int id, BalcaoPedidos balcao, Func<bool> deadlockOcorreu)

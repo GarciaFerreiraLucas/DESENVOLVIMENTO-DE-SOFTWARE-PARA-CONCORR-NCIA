@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using RestauranteConcorrente.Logging;
 using RestauranteConcorrente.Models;
 
@@ -5,12 +6,14 @@ namespace RestauranteConcorrente.Resources;
 
 /// <summary>
 /// Recurso compartilhado: Caixa que acumula o faturamento e a contagem de vendas.
-/// SOLUÇÃO INGÊNUA 1: intencionalmente SEM nenhum controle de concorrência (sujeito a Lost Update).
+/// - Ingênua 1: sem controle de concorrência (sujeito a Lost Update).
+/// - Soluções protegidas / Ideal: lock no faturamento + ConcurrentDictionary.AddOrUpdate nas vendas por prato.
 /// </summary>
 public sealed class Caixa
 {
     private readonly EventLogger _logger;
     private readonly object _lockCaixa = new();
+    private readonly ConcurrentDictionary<string, int> _vendasPorPrato = new();
 
     public decimal FaturamentoTotal { get; private set; }
     public int VendasRegistradas { get; private set; }
@@ -57,19 +60,25 @@ public sealed class Caixa
     }
 
     /// <summary>
-    /// Versão protegida com lock (elimina lost update nas soluções posteriores).
+    /// Versão protegida com lock no faturamento e ConcurrentDictionary.AddOrUpdate nas vendas por prato.
     /// </summary>
     public void RegistrarVendaComLock(Pedido pedido, string autor)
     {
+        decimal totalAtual;
         lock (_lockCaixa)
         {
             FaturamentoTotal += pedido.Prato.Preco;
             VendasRegistradas++;
-
-            _logger.Registrar(
-                autor,
-                $"Finalizou #{pedido.Codigo} e registrou R$ {pedido.Prato.Preco:F2} no Caixa (Total: R$ {FaturamentoTotal:F2}).",
-                TipoEvento.Sucesso);
+            totalAtual = FaturamentoTotal;
         }
+
+        _vendasPorPrato.AddOrUpdate(pedido.Prato.Nome, 1, (_, qtdAtual) => qtdAtual + 1);
+
+        _logger.Registrar(
+            autor,
+            $"Finalizou #{pedido.Codigo} e registrou R$ {pedido.Prato.Preco:F2} no Caixa (Total: R$ {totalAtual:F2}).",
+            TipoEvento.Sucesso);
     }
+
+    public IReadOnlyDictionary<string, int> ObterVendasPorPrato() => _vendasPorPrato;
 }
